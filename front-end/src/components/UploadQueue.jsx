@@ -1,10 +1,17 @@
 import { CheckCircle2, Loader2 } from "lucide-react";
 
-export default function UploadQueue({ uploads }) {
+export default function UploadQueue({ uploads, clearUploads }) {
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between">
         <h2 className="text-xl font-bold text-slate-800">Upload Queue</h2>
+
+        <button
+          onClick={clearUploads}
+          className="text-sm text-slate-500 hover:text-slate-700"
+        >
+          Clear all
+        </button>
       </div>
 
       <div className="space-y-4">

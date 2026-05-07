@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { toast } from "sonner";
+
 import Header from "./components/Header";
 import UploadZone from "./components/UploadZone";
 import UploadQueue from "./components/UploadQueue";
@@ -10,8 +12,12 @@ import api from "./services/api";
 function App() {
   const [uploads, setUploads] = useState([]);
   const [documents, setDocuments] = useState([]);
+  const [notifications, setNotifications] = useState([]);
 
-  // fetch docs
+  // ======================
+  // FETCH DOCUMENTS
+  // ======================
+
   const fetchDocuments = async () => {
     try {
       const res = await api.get("/documents");
@@ -22,17 +28,74 @@ function App() {
     }
   };
 
+  // ======================
+  // FETCH NOTIFICATIONS
+  // ======================
+
+  const fetchNotifications = async () => {
+    try {
+      const res = await api.get("/notifications");
+
+      setNotifications(res.data);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  // ======================
+  // INITIAL LOAD
+  // ======================
+
   useEffect(() => {
     fetchDocuments();
+    fetchNotifications();
   }, []);
 
-  // upload handler
+  // ======================
+  // SSE REALTIME
+  // ======================
+
+  useEffect(() => {
+    const eventSource = new EventSource(
+      "http://127.0.0.1:8000/notifications/stream",
+    );
+
+    eventSource.onmessage = (event) => {
+      const notification = JSON.parse(event.data);
+
+      toast.success(notification.message);
+
+      setNotifications((prev) => [
+        {
+          ...notification,
+          is_read: false,
+        },
+        ...prev,
+      ]);
+    };
+
+    return () => {
+      eventSource.close();
+    };
+  }, []);
+
+  // ======================
+  // FILE UPLOAD
+  // ======================
+
   const handleFileChange = async (e) => {
     const files = Array.from(e.target.files);
 
     if (!files.length) return;
 
-    // add to UI
+    // bulk upload toast
+    if (files.length > 3) {
+      toast.info(
+        `Upload in progress — processing ${files.length} files in background`,
+      );
+    }
+
+    // initial upload queue
     const uploadItems = files.map((file) => ({
       name: file.name,
       progress: 0,
@@ -40,46 +103,60 @@ function App() {
 
     setUploads(uploadItems);
 
-    // upload individually
-    for (let i = 0; i < files.length; i++) {
-      const formData = new FormData();
+    const formData = new FormData();
 
-      formData.append("files", files[i]);
+    files.forEach((file) => {
+      formData.append("files", file);
+    });
 
-      try {
-        await api.post("/upload", formData, {
-          headers: {
-            "Content-Type": "multipart/form-data",
-          },
+    try {
+      await api.post("/upload", formData, {
+        headers: {
+          "Content-Type": "multipart/form-data",
+        },
 
-          onUploadProgress: (progressEvent) => {
-            const percent = Math.round(
-              (progressEvent.loaded * 100) / progressEvent.total,
-            );
+        onUploadProgress: (progressEvent) => {
+          const percent = Math.round(
+            (progressEvent.loaded * 100) / progressEvent.total,
+          );
 
-            setUploads((prev) =>
-              prev.map((item, index) =>
-                index === i ? { ...item, progress: percent } : item,
-              ),
-            );
-          },
-        });
-      } catch (err) {
-        console.error(err);
-      }
+          // simulate individual progress
+          setUploads((prev) =>
+            prev.map((item) => ({
+              ...item,
+              progress: percent,
+            })),
+          );
+        },
+      });
+
+      // finalize
+      setUploads((prev) =>
+        prev.map((item) => ({
+          ...item,
+          progress: 100,
+        })),
+      );
+
+      fetchDocuments();
+      fetchNotifications();
+    } catch (err) {
+      console.error(err);
     }
-
-    fetchDocuments();
   };
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <Header />
-
+      <Header
+        notifications={notifications}
+        fetchNotifications={fetchNotifications}
+      />
       <main className="max-w-6xl mx-auto px-6 py-10 space-y-10">
         <UploadZone handleFileChange={handleFileChange} />
 
-        {!!uploads.length && <UploadQueue uploads={uploads} />}
+        {!!uploads.length && (
+          <UploadQueue uploads={uploads} clearUploads={() => setUploads([])} />
+        )}
 
         <DocumentTable documents={documents} />
       </main>
